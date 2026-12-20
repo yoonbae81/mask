@@ -223,7 +223,7 @@ function mergeTermsContent(
 
   const valResult = TermsFileSchema.safeParse(parsed);
   if (!valResult.success) {
-    const msgs = valResult.error.errors
+    const msgs = valResult.error.issues
       .map((e) => `${e.path.join(".")}: ${e.message}`)
       .join("; ");
     throw new ConfigurationError(`Validation error in ${sourceLabel}: ${msgs}`);

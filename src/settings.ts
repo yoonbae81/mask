@@ -60,7 +60,7 @@ export const EnvSchema = z.object({
         fmt.length <= 30 &&
         /^[<\[(][A-Za-z0-9_{}]+[>\])]$/.test(fmt),
       {
-        message:
+        error:
           "MASK_TOKEN_FORMAT must include {type} and {n}, be wrapped in brackets, and not exceed 30 chars",
       }
     ),
@@ -89,7 +89,7 @@ export function parseSettings(
 
   const result = EnvSchema.safeParse(env);
   if (!result.success) {
-    const errorMessages = result.error.errors
+    const errorMessages = result.error.issues
       .map((e) => `${e.path.join(".")}: ${e.message}`)
       .join("; ");
     throw new ConfigurationError(`Environment configuration error: ${errorMessages}`);

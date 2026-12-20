@@ -175,7 +175,7 @@ export function loadProvidersFromFile(filePath: string): ProviderRegistry {
 
   const result = ProvidersFileSchema.safeParse(parsed);
   if (!result.success) {
-    const msgs = result.error.errors
+    const msgs = result.error.issues
       .map((e) => `${e.path.join(".")}: ${e.message}`)
       .join("; ");
     throw new ConfigurationError(`Providers validation error in ${filePath}: ${msgs}`);
