@@ -18,7 +18,7 @@
     "inspect": "node src/tools/inspect.ts",
     "smoke:openclaw-glm": "node scripts/smoke-openclaw-glm.mjs",
     "build:cloudflare": "npm run build --workspace web && node scripts/prepare-cloudflare.mjs",
-    "cf:build": "npm ci && npm run build --workspace web && node scripts/prepare-cloudflare.mjs",
+    "cf:build": "npm install --include=optional --no-audit --no-fund && npm run build --workspace web && node scripts/prepare-cloudflare.mjs",
     "cf:dry-run": "wrangler deploy --dry-run",
     "cf:deploy": "wrangler deploy"
   },
