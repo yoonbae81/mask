@@ -1,5 +1,6 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import zlib from "node:zlib";
 import AutoLoad from "@fastify/autoload";
 import Fastify, { type FastifyInstance } from "fastify";
 import { createLogger, scrubServerPaths } from "./logging.ts";
@@ -42,6 +43,22 @@ export async function buildApp(customSettings?: Settings) {
   // 이벤트에는 민감 원문이 아닌 카테고리별 건수만 담기며, 로그 가드(logMethod)도
   // 동일하게 적용된다. grep mask_activity 로 조회한다.
   setActivitySink((event) => logger.info({ ...event }, "mask_activity"));
+
+  // Decompress compressed request bodies (e.g. zstd from pi coding agent, gzip, deflate)
+  app.addHook("preParsing", async (request, _reply, payload) => {
+    const encoding = request.headers["content-encoding"]?.toLowerCase();
+    if (encoding === "zstd" && typeof zlib.createZstdDecompress === "function") {
+      delete request.headers["content-encoding"];
+      delete request.headers["content-length"];
+      return payload.pipe(zlib.createZstdDecompress());
+    }
+    if (encoding === "gzip" || encoding === "deflate") {
+      delete request.headers["content-encoding"];
+      delete request.headers["content-length"];
+      return payload.pipe(encoding === "gzip" ? zlib.createGunzip() : zlib.createInflate());
+    }
+    return payload;
+  });
 
   // Autoload plugins
   await app.register(AutoLoad, {
