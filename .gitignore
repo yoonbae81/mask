@@ -15,3 +15,5 @@ __pycache__/
 # local operation backups
 *.bak*
 .env.bak*
+# runtime log (repo dir 방출물)
+mask.log

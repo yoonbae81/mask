@@ -10,8 +10,10 @@ git pull --ff-only origin main
 
 npm ci
 npm run check
-systemctl --user restart mask.service
-systemctl --user is-active --quiet mask.service || { echo 'mask.service failed to start' >&2; exit 1; }
+# 이 호스트의 mask.service 는 시스템 유닛(/etc/systemd/system + drop-in 에서
+# User=mask). --user 가 아니라 시스템 레벨로 제어한다.
+sudo systemctl restart mask.service
+sudo systemctl is-active --quiet mask.service || { echo 'mask.service failed to start' >&2; exit 1; }
 
 healthy=false
 for ((attempt = 1; attempt <= 20; attempt++)); do

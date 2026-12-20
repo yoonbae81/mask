@@ -3,6 +3,10 @@
   "version": "0.1.0",
   "description": "Sensitive data de-identification LLM reverse proxy",
   "type": "module",
+  "private": true,
+  "workspaces": [
+    "web"
+  ],
   "engines": {
     "node": ">=20"
   },
@@ -13,8 +17,8 @@
     "check": "npm run typecheck && npm run test",
     "inspect": "node src/tools/inspect.ts",
     "smoke:openclaw-glm": "node scripts/smoke-openclaw-glm.mjs",
-    "build:cloudflare": "npm --prefix web run build && node scripts/prepare-cloudflare.mjs",
-    "cf:build": "npm --prefix web ci && npm --prefix web run build && node scripts/prepare-cloudflare.mjs",
+    "build:cloudflare": "npm run build --workspace web && node scripts/prepare-cloudflare.mjs",
+    "cf:build": "npm ci && npm run build --workspace web && node scripts/prepare-cloudflare.mjs",
     "cf:dry-run": "wrangler deploy --dry-run",
     "cf:deploy": "wrangler deploy"
   },

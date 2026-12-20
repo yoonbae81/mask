@@ -446,11 +446,12 @@ journalctl --user -u mask -f -g mask_activity
 journalctl --user -u mask --since today -g mask_activity
 ```
 
-**브라우저 미리보기** — `web/` (Vercel 분리 배포, `/mask/mask`·`/mask/restore`·`/mask/terms`).
+**브라우저 미리보기** — `web/` (npm workspaces, `/mask/mask`·`/mask/restore`·`/mask/terms`).
 게이트웨이와 같은 마스킹·복원 함수(`src/privacy`)를 브라우저에서 직접 실행하는 테스트용
 페이지다. 서버로 문서를 전송하지 않으며, LLM endpoint 호출·API 키 입력 기능은 없다.
 개인 사전은 브라우저 DB에만 저장된다. r 호스트 게이트웨이는 웹을 서빙하지 않는다
-(API 전용) — 미리보기는 Vercel 배포에서만 접속한다.
+(API 전용) — 미리보기는 xcv.kr/mask (Cloudflare Workers, 아래 "웹 UI" 섹션 참고)에서 접속하거나
+`cd web && npm run dev` 로 로컬에서 띄운다.
 
 ## 개발
 
@@ -506,7 +507,7 @@ mask/
 │   └── tools/inspect.ts      # 오프라인 검사 CLI
 ├── config/{terms,providers}.example.yaml
 ├── test/{integration,security,parity}/   # parity: mask/restore 공유 검증 벡터
-├── web/                       # 브라우저 미리보기 — 별도 Vercel 배포 (origin 공유 없음)
+├── web/                       # 브라우저 미리보기 (npm workspaces; Vite 정적 빌드)
 │   ├── src/pages/             # Mask·Restore·Terms 3페이지 (Svelte 5)
 │   ├── src/lib/engine.ts      # src/privacy를 직접 import — 게이트웨이와 동일 엔진
 │   └── public/                # 공개 예제 사전·안내 문서 (개인 사전은 IndexedDB에만)
