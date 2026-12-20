@@ -7,6 +7,8 @@ export interface ActivityEvent {
   bypassed?: Record<string, number>;
   maskingBypassed?: boolean;
   guardTripped: boolean;
+  // 가드 차단 시 카테고리별 건수 (원문 키워드는 로그 가드 때문에 기록하지 않는다)
+  guardCategories?: Record<string, number>;
   translated?: boolean;
   upstreamStatus?: number;
   durationMs?: number;

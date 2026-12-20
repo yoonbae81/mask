@@ -46,6 +46,9 @@ export const EnvSchema = z.object({
   MASK_STREAMING_MODE: z.enum(["rolling", "buffer"]).default("rolling"),
   MASK_FAIL_CLOSED: booleanSchema(true),
   MASK_GUARD: z.enum(["on", "off"]).default("on"),
+  // 가드 차단(502 GuardTripped) 시 원인 카테고리·매칭 키워드를 클라이언트 응답에 포함할지 여부.
+  // 로컬 전용 프록시 기본 on. 원격 노출(MASK_ALLOW_REMOTE=true) 시에는 키워드 오라클 방지를 위해 off 권장.
+  MASK_GUARD_REPORT_TERMS: z.enum(["on", "off"]).default("on"),
   MASK_TERM_ESCAPE: booleanSchema(false),
   MASK_TOKEN_FORMAT: z
     .string()

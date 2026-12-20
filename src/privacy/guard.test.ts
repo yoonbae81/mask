@@ -1,7 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { TermSet } from "./terms.ts";
-import { assertNoLeakGuard } from "./guard.ts";
+import { assertNoLeakGuard, scanPayloadForLeaksDetailed } from "./guard.ts";
 import { GuardTripped } from "../errors.ts";
 
 describe("assertNoLeakGuard", () => {
@@ -47,6 +47,10 @@ describe("assertNoLeakGuard", () => {
         if (!(err instanceof GuardTripped)) return false;
         assert.strictEqual(err.statusCode, 502);
         assert.strictEqual(err.categories["INTERNAL"], 1);
+        // 원인 키워드 리포트: 카테고리 + 매칭 원문
+        assert.strictEqual(err.matches.length, 1);
+        assert.strictEqual(err.matches[0].category, "INTERNAL");
+        assert.strictEqual(err.matches[0].term, "알파테크");
         // Essential: raw term MUST NOT be in message
         assert.ok(!err.message.includes("알파테크"));
         return true;
@@ -65,9 +69,37 @@ describe("assertNoLeakGuard", () => {
         if (!(err instanceof GuardTripped)) return false;
         assert.strictEqual(err.statusCode, 502);
         assert.strictEqual(err.categories["RRN"], 1);
+        // 패턴 매칭 키워드도 원문 그대로 리포트된다
+        assert.strictEqual(err.matches.length, 1);
+        assert.strictEqual(err.matches[0].category, "RRN");
+        assert.match(err.matches[0].term, /^\d{6}[- ]?\d{7}$/);
         return true;
       }
     );
+  });
+
+  it("scanPayloadForLeaksDetailed: earlyExit=false counts all categories and caps matches", () => {
+    const payload = "알파테크 알파테크 식별번호: 901234-1234567";
+    const { categories, matches } = scanPayloadForLeaksDetailed(payload, termSet, {});
+    assert.strictEqual(categories["INTERNAL"], 1);
+    assert.strictEqual(categories["RRN"], 1);
+    assert.strictEqual(matches.length, 2);
+    assert.ok(matches.every((m) => m.term.length <= 80));
+  });
+
+  it("scanPayloadForLeaksDetailed: earlyExit stops after first matching rule", () => {
+    const payload = "알파테크 식별번호: 901234-1234567";
+    const { categories, matches } = scanPayloadForLeaksDetailed(payload, termSet, {
+      earlyExit: true,
+    });
+    assert.strictEqual(Object.keys(categories).length, 1);
+    assert.strictEqual(matches.length, 1);
+  });
+
+  it("scanPayloadForLeaksDetailed: empty payload returns no matches", () => {
+    const { categories, matches } = scanPayloadForLeaksDetailed("<INTERNAL_1A> 만 있음", termSet, {});
+    assert.deepStrictEqual(categories, {});
+    assert.deepStrictEqual(matches, []);
   });
 
   it("does not trip when guard is switched off", () => {

@@ -5,7 +5,7 @@ import { walkJson } from "../privacy/walker.ts";
 import { MaskSession } from "../privacy/mask.ts";
 import { type Dialect, prepareOutboundHeaders } from "./auth.ts";
 import { sendUpstream } from "./http.ts";
-import { UpstreamError } from "../errors.ts";
+import { UpstreamError, GuardTripped } from "../errors.ts";
 import { activityLog } from "../observability/activity-log.ts";
 import { isBypassActive } from "../observability/bypass.ts";
 import { RollingDetokenizer } from "../streaming/rolling.ts";
@@ -129,17 +129,62 @@ const DROP_RESPONSE_HEADERS = Object.freeze(
   ])
 );
 
-// Guard 스캔 범위를 마스킹 대상인 대화 본문으로 한정한다 (envelope 제외).
-// tools 스키마, id, metadata 등은 mask 가 재작성하지 않는 구조 정보이므로
-// 스캔에서 제외한다 — 스키마의 숫자(예: maximum: 1000000)·런타임 id 로 인한 오탐 방지.
-function conversationGuardTarget(body: unknown): string {
+// Guard 스캔 범위를 "마스킹이 실제로 재작성하는 문자열"과 정확히 일치시킨다 (A안, 대칭 원칙).
+// 대화 영역(messages/system/prompt/input) 안에서도 dialect rules 가 skip 하는 구조 필드
+// (id, *_id, type, role, 숫자/불린, base64 source.data 등)와 walker 가 재작성하지 않는
+// JSON 키는 가드도 보지 않는다. 마스커가 고칠 수 없는 것을 가드가 잡으면 오탐 502 가
+// 발생하므로, 가드는 오직 "마스킹 후에도 용어가 남은 경우"(마스커 결함)만 잡는다.
+// tools 스키마·metadata 등 envelope 도 기존과 동일하게 제외한다.
+export function conversationGuardTarget(body: unknown, rules: DialectRules): string {
   const envelope = (body ?? {}) as Record<string, unknown>;
-  const conversation: Record<string, unknown> = {};
+  const out: string[] = [];
   for (const key of ["messages", "system", "prompt", "input"]) {
-    if (envelope[key] !== undefined) conversation[key] = envelope[key];
+    if (envelope[key] !== undefined) collectMaskedSurface(envelope[key], rules, out, [key], 0);
   }
-  return JSON.stringify(conversation);
+  return out.join("\n");
 }
+
+// walkJson 이 이미 통과시킨 body 를 다시 순회하므로 실제로는 깊이 초과가 나지 않지만,
+// walkJson(maxDepth 32) 과의 불일치 방지용 상한.
+const GUARD_TARGET_MAX_DEPTH = 64;
+
+// walkJson 과 동일한 룰/경로 세만틱으로 순회하되, 치환 대상(tokenize) 문자열만 수집한다.
+function collectMaskedSurface(
+  node: unknown,
+  rules: DialectRules,
+  out: string[],
+  path: (string | number)[],
+  depth: number
+): void {
+  if (node === null || node === undefined || depth > GUARD_TARGET_MAX_DEPTH) return;
+  if (typeof node === "string") {
+    const rule = rules.ruleFor(path, node);
+    if (rule === "skip") return;
+    if (rule === "json-string") {
+      try {
+        collectMaskedSurface(JSON.parse(node), rules, out, path, depth + 1);
+      } catch {
+        // walkJson 과 동일: 파싱 실패 시 일반 텍스트로 간주
+        out.push(node);
+      }
+      return;
+    }
+    out.push(node);
+    return;
+  }
+  if (Array.isArray(node)) {
+    for (let i = 0; i < node.length; i++) {
+      collectMaskedSurface(node[i], rules, out, path.concat(i), depth + 1);
+    }
+    return;
+  }
+  if (typeof node === "object") {
+    for (const [key, value] of Object.entries(node as Record<string, unknown>)) {
+      collectMaskedSurface(value, rules, out, path.concat(key), depth + 1);
+    }
+  }
+}
+
 
 export async function handleProxyRequest(
   fastify: FastifyInstance,
@@ -347,7 +392,7 @@ export async function handleProxyRequest(
   const serialized = JSON.stringify(tokenizedBody);
 
   try {
-    if (!maskingBypassed) session.assertNoLeak(conversationGuardTarget(tokenizedBody));
+    if (!maskingBypassed) session.assertNoLeak(conversationGuardTarget(tokenizedBody, rules));
   } catch (err) {
     activityLog.record({
       ts: new Date().toISOString(),
@@ -358,6 +403,7 @@ export async function handleProxyRequest(
       bypassed: session.getBypassedCounts(),
       maskingBypassed,
       guardTripped: true,
+      guardCategories: (err as GuardTripped)?.categories ?? {},
       durationMs: Math.round(performance.now() - startTime),
     });
     throw err;
@@ -401,7 +447,7 @@ export async function handleProxyRequest(
       outboundBody = JSON.stringify(translatedBody);
       try {
         // 번역 과정에서 마스킹 토큰이 유실되지 않았는지 재검증한다 (fail-closed)
-        if (!maskingBypassed) session.assertNoLeak(conversationGuardTarget(translatedBody));
+        if (!maskingBypassed) session.assertNoLeak(conversationGuardTarget(translatedBody, rules));
       } catch (err) {
         activityLog.record({
           ts: new Date().toISOString(),
@@ -412,6 +458,7 @@ export async function handleProxyRequest(
       bypassed: session.getBypassedCounts(),
       maskingBypassed,
           guardTripped: true,
+          guardCategories: (err as GuardTripped)?.categories ?? {},
           translated: true,
           durationMs: Math.round(performance.now() - startTime),
         });

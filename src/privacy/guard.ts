@@ -1,4 +1,4 @@
-import { GuardTripped } from "../errors.ts";
+import { GuardTripped, type GuardTermMatch } from "../errors.ts";
 import type { TermSet } from "./terms.ts";
 
 const RE_ASCII_W = /^[A-Za-z0-9]$/;
@@ -80,20 +80,36 @@ export function scanPayloadForLeaks(
   termSet: TermSet,
   options: { earlyExit?: boolean } = {}
 ): Record<string, number> {
-  const trippedCategories: Record<string, number> = {};
+  return scanPayloadForLeaksDetailed(serializedBody, termSet, options).categories;
+}
+
+// 가드 위반 스캔 + 원인 키워드 수집. maxMatches 기본 10, 키워드별 80자 절단 —
+// 대형 페이로드 오염 방지. earlyExit 시 첫 매칭 규칙에서 중단(기존 동작 유지).
+export function scanPayloadForLeaksDetailed(
+  serializedBody: string,
+  termSet: TermSet,
+  options: { earlyExit?: boolean; maxMatches?: number } = {}
+): { categories: Record<string, number>; matches: GuardTermMatch[] } {
+  const categories: Record<string, number> = {};
+  const matches: GuardTermMatch[] = [];
+  const maxMatches = options.maxMatches ?? 10;
   const rules = getCompiledGuardRules(termSet);
 
   for (const rule of rules) {
     rule.regex.lastIndex = 0;
-    if (rule.regex.test(serializedBody)) {
-      trippedCategories[rule.category] = (trippedCategories[rule.category] || 0) + 1;
+    const m = rule.regex.exec(serializedBody);
+    if (m) {
+      categories[rule.category] = (categories[rule.category] || 0) + 1;
+      if (matches.length < maxMatches) {
+        matches.push({ category: rule.category, term: m[0].slice(0, 80) });
+      }
       if (options.earlyExit) {
-        return trippedCategories;
+        break;
       }
     }
   }
 
-  return trippedCategories;
+  return { categories, matches };
 }
 
 export function assertNoLeakGuard(
@@ -111,8 +127,11 @@ export function assertNoLeakGuard(
     ""
   );
 
-  // P-02: Early exit on first detected leak
-  const tripped = scanPayloadForLeaks(cleanBody, termSet, { earlyExit: true });
+  // P-02: Early exit on first detected leak. matches 에 원인 키워드를 실어
+  // 502 응답(/activityLog)에서 디버깅에 쓸 수 있게 한다.
+  const { categories: tripped, matches } = scanPayloadForLeaksDetailed(cleanBody, termSet, {
+    earlyExit: true,
+  });
   const trippedCount = Object.keys(tripped).length;
 
   if (trippedCount > 0) {
@@ -120,6 +139,7 @@ export function assertNoLeakGuard(
       "Outbound request blocked by privacy guard: sensitive terms detected"
     );
     error.categories = tripped;
+    error.matches = matches;
     throw error;
   }
 }

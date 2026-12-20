@@ -163,20 +163,35 @@ export async function buildApp(customSettings?: Settings) {
     reply.header("cache-control", "no-store");
 
     const statusCode = error?.statusCode ?? 500;
-    if (statusCode >= 500) {
-      request.log.error(error);
-    } else {
-      request.log.warn(error);
-    }
 
-    // S-03: Generalize error response to prevent information leakage (e.g. guard categories oracle, config paths)
+    // GuardTripped: 매칭된 원문 키워드(error.matches)가 로그에 들어가면 로그 가드가
+    // 라인 전체를 차단하므로, 로그에는 카테고리 건수만 남긴다. 클라이언트 응답에는
+    // MASK_GUARD_REPORT_TERMS=on(기본)일 때 카테고리+키워드를 되돌려준다 —
+    // 로컬 전용 프록시에서 클라이언트가 곧 데이터 주체이므로 S-03 오라클 우려가 없고,
+    // 502 원인 추적에 필수적이다. 원격 노출 모드에서는 off 로 설정할 것.
     if (error?.name === "GuardTripped") {
-      request.log.warn({ categories: error.categories }, "Outbound request blocked by privacy guard");
+      request.log.warn(
+        { categories: error.categories, matchCount: error.matches?.length ?? 0 },
+        "Outbound request blocked by privacy guard"
+      );
+      const reportTerms = settings.MASK_GUARD_REPORT_TERMS === "on";
       return reply.status(502).send({
         statusCode: 502,
         error: "GuardTripped",
         message: "Outbound request blocked by privacy guard",
+        ...(reportTerms
+          ? {
+              categories: error.categories ?? {},
+              terms: error.matches ?? [],
+            }
+          : {}),
       });
+    }
+
+    if (statusCode >= 500) {
+      request.log.error(error);
+    } else {
+      request.log.warn(error);
     }
 
     if (error?.name === "ConfigurationError") {

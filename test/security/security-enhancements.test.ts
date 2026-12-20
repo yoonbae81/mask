@@ -27,11 +27,13 @@ describe("Security & Performance Enhancements Verification", () => {
     setGlobalDispatcher(originalDispatcher);
   });
 
-  it("S-03: GuardTripped error response does NOT leak categories to client", async () => {
+  it("S-03a: GuardTripped response reports categories + matched terms by default (MASK_GUARD_REPORT_TERMS=on)", async () => {
     const settings = parseSettings({
       MASK_TERMS_FILE: "config/terms.example.yaml",
       MASK_PROVIDERS_FILE: "config/providers.example.yaml",
     }, { checkFilesExist: true });
+    // 기본값이 on 임을 명시적으로 고정
+    assert.strictEqual(settings.MASK_GUARD_REPORT_TERMS, "on");
 
     const app = await buildApp(settings);
 
@@ -39,6 +41,7 @@ describe("Security & Performance Enhancements Verification", () => {
     app.get("/test-guard-error", async () => {
       const err = new GuardTripped("Outbound request blocked");
       err.categories = { SECRET_PROJECT: 3 };
+      err.matches = [{ category: "SECRET_PROJECT", term: "오로라" }];
       throw err;
     });
 
@@ -50,7 +53,39 @@ describe("Security & Performance Enhancements Verification", () => {
     assert.strictEqual(res.statusCode, 502);
     const body = res.json();
     assert.strictEqual(body.error, "GuardTripped");
-    assert.strictEqual(body.categories, undefined, "Sensitive categories must NOT be sent to client!");
+    // 502 원인 추적용: 카테고리와 매칭 키워드를 클라이언트에 되돌려준다
+    assert.deepStrictEqual(body.categories, { SECRET_PROJECT: 3 });
+    assert.deepStrictEqual(body.terms, [{ category: "SECRET_PROJECT", term: "오로라" }]);
+
+    await app.close();
+  });
+
+  it("S-03b: MASK_GUARD_REPORT_TERMS=off generalizes GuardTripped response (no categories/terms)", async () => {
+    const settings = parseSettings({
+      MASK_TERMS_FILE: "config/terms.example.yaml",
+      MASK_PROVIDERS_FILE: "config/providers.example.yaml",
+      MASK_GUARD_REPORT_TERMS: "off",
+    }, { checkFilesExist: true });
+
+    const app = await buildApp(settings);
+
+    app.get("/test-guard-error", async () => {
+      const err = new GuardTripped("Outbound request blocked");
+      err.categories = { SECRET_PROJECT: 3 };
+      err.matches = [{ category: "SECRET_PROJECT", term: "오로라" }];
+      throw err;
+    });
+
+    const res = await app.inject({
+      method: "GET",
+      url: "/test-guard-error",
+    });
+
+    assert.strictEqual(res.statusCode, 502);
+    const body = res.json();
+    assert.strictEqual(body.error, "GuardTripped");
+    assert.strictEqual(body.categories, undefined, "categories must NOT be sent when reporting is off!");
+    assert.strictEqual(body.terms, undefined, "terms must NOT be sent when reporting is off!");
 
     await app.close();
   });

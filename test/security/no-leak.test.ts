@@ -433,4 +433,61 @@ providers:
 
     await app.close();
   });
+
+  it("guard scope is symmetric with masking: terms in masking-skipped structural fields no longer trip the guard (A안)", async () => {
+    const settings = parseSettings({
+      MASK_TERMS_FILE: "config/terms.example.yaml",
+      MASK_PROVIDERS_FILE: "config/providers.example.yaml",
+    }, { checkFilesExist: true });
+
+    const app = await buildApp(settings);
+
+    let capturedOutboundBody = "";
+    mockAgent
+      .get("https://api.anthropic.com")
+      .intercept({ path: "/v1/messages", method: "POST" })
+      .reply(200, (req) => {
+        capturedOutboundBody = req.body as string;
+        return {
+          id: "msg_124",
+          type: "message",
+          role: "assistant",
+          content: [{ type: "text", text: "ok" }],
+          stop_reason: "end_turn",
+        };
+      }, {
+        headers: { "content-type": "application/json" },
+      });
+
+    // anthropicRules SKIP_KEYS(id, type, role...) 와 walker 가 재작성하지 않는 JSON 키에
+    // 용어가 있어도 가드가 502 로 막지 않는다 — 마스커가 고칠 수 없는 것을 가드가 잡으면
+    // 오탐이므로, 가드 스캔 범위를 마스킹 재작성 범위와 정확히 일치시킨다 (conversationGuardTarget).
+    const res = await app.inject({
+      method: "POST",
+      url: "/v1/messages",
+      headers: {
+        "x-api-key": "user-anthropic-key",
+        "anthropic-version": "2023-06-01",
+      },
+      payload: {
+        model: "claude-3-5-sonnet",
+        max_tokens: 64,
+        messages: [
+          {
+            role: "user",
+            id: "알파테크-노트-필드",
+            content: "평범한 질문입니다",
+          },
+        ],
+      },
+    });
+
+    assert.strictEqual(res.statusCode, 200, "skipped 필드의 용어로 가드가 트립하지 않는다");
+    assert.ok(
+      capturedOutboundBody.includes("알파테크-노트-필드"),
+      "마스킹 skip 필드는 재작성되지 않은 채 업스트림으로 전달된다 (설계상 트레이드오프)"
+    );
+
+    await app.close();
+  });
 });
